@@ -1,7 +1,8 @@
 import type { Express } from "express"
 
 export interface Logger {
-  info: (...args: unknown[]) => void
+  /** One string only: pino drops extra arguments that the message has no placeholder for. */
+  info: (message: string) => void
 }
 
 export interface IAppService {

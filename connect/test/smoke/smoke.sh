@@ -95,6 +95,7 @@ RELAY_PASS=wrong dc up -d broker >/dev/null 2>&1
 sleep 10
 refused=$(count broker "not authori")
 RELAY_PASS=pass dc up -d broker >/dev/null 2>&1
+[ "$(count connect "MQTT client error.*uthorized")" -gt 0 ] && pass "7 relay logs why the broker refused it" || fail "7 relay logs why the broker refused it"
 if [ "$refused" -gt 0 ] && wait_ready $((connected + WORKERS)) $((subscribed + 2)) && relay_ok && relay_ok; then
   pass "7 relay recovers after broker refused credentials ($refused refusals)"
 else
@@ -115,6 +116,10 @@ if [ "${SMOKE_SLOW:-0}" = 1 ]; then
   [ "$out" = '200 {"status":500,"message":"Timed out waiting for response from device"}' ] \
     && pass "9 device timeout -> status 500" || fail "9 device timeout -> $out"
 fi
+
+# 10
+timeout 30 docker run --rm -e APP_SERVICE_PORT=8080 "$IMAGE" >/dev/null 2>&1; code=$?
+[ "$code" = 1 ] && pass "10 missing device host -> exit 1" || fail "10 missing device host -> exit $code"
 
 died=$(count connect "died")
 [ "$died" = 0 ] && pass "no worker died" || fail "$died worker exit(s) logged"

@@ -30,6 +30,8 @@ export function spawn({ upTo, worker }: { upTo?: string, worker: (worker: Worker
         cluster.fork()
       } else {
         console.log(`Worker ${worker.id} is not being replaced. Exiting.`)
+        // Applies when the last worker is gone, so that a supervisor sees the failure.
+        if (code !== 0) process.exitCode = 1
       }
     })
   }
