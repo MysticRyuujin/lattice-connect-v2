@@ -38,7 +38,14 @@ export function connectBroker(config: IClientOptions, logger?: Logger): MqttClie
   client.on("connect", () => logger?.info(".: [!] MQTT client connected"))
   client.on("reconnect", () => logger?.info(".: [!] MQTT client reconnecting..."))
   client.on("disconnect", () => logger?.info(".: [!] MQTT client disconnected"))
+  client.on("error", error => logger?.info(`.: [!] MQTT client error: ${reason(error)}`))
   return client
+}
+
+/** A refused connection can be an AggregateError, which has a code but no message. */
+function reason(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  return error.message || (error as NodeJS.ErrnoException).code || error.name
 }
 
 export function createSigner(client: BrokerClient, logger?: Logger, timeoutMs = DEVICE_TIMEOUT_MS): Signer {
@@ -46,12 +53,12 @@ export function createSigner(client: BrokerClient, logger?: Logger, timeoutMs = 
 
   client.on("message", (topic, payload) => {
     const [, deviceId, , requestId] = topic.split('/')
-    logger?.info(".: [!] MQTT client received:\n", JSON.stringify({
+    logger?.info(`.: [!] MQTT client received: ${JSON.stringify({
       topic,
       deviceId,
       requestId,
       payload: `${payload.length} bytes`
-    }, null, 2))
+    })}`)
     replies.emit(replyKey(deviceId, requestId), payload.toString('hex'))
   })
 
@@ -69,11 +76,11 @@ interface RelayContext {
 }
 
 async function relay({ client, replies, logger, timeoutMs }: RelayContext, payload: Buffer, deviceId: string, requestId: string): Promise<SignerResult> {
-  logger?.info(".: [a] Processing request:\n", JSON.stringify({
+  logger?.info(`.: [a] Processing request: ${JSON.stringify({
     deviceId,
     requestId,
     payload: `${payload.length} bytes`
-  }, null, 2))
+  })}`)
 
   const responseTopic = subscribeTopic(deviceId, requestId)
   // Listen before publishing: the device can reply before the publish is acknowledged.
@@ -100,7 +107,7 @@ async function relay({ client, replies, logger, timeoutMs }: RelayContext, paylo
     logOutcome(logger, result, deviceId, requestId)
     return result
   } catch (error) {
-    logger?.info(".: [!] Error:\n", JSON.stringify({ error }))
+    logger?.info(`.: [!] Error: ${JSON.stringify({ deviceId, requestId, reason: reason(error) })}`)
     throw error
   } finally {
     deadline?.cancel()
@@ -108,7 +115,7 @@ async function relay({ client, replies, logger, timeoutMs }: RelayContext, paylo
     // Cleanup only, so it must not change or delay the outcome. While the broker is
     // offline the client queues the unsubscribe until it reconnects.
     void client.unsubscribeAsync(responseTopic).catch(error =>
-      logger?.info(".: [!] Unsubscribe failed:\n", JSON.stringify({ responseTopic, error }))
+      logger?.info(`.: [!] Unsubscribe failed: ${JSON.stringify({ responseTopic, reason: reason(error) })}`)
     )
   }
 }
@@ -137,8 +144,8 @@ function startDeadline(ms: number): Deadline {
 
 function logOutcome(logger: Logger | undefined, result: SignerResult, deviceId: string, requestId: string) {
   if (result.kind === "timedOut") {
-    logger?.info(`.: [!] Request timed out: ${JSON.stringify({ deviceId, requestId }, null, 2)}`)
+    logger?.info(`.: [!] Request timed out: ${JSON.stringify({ deviceId, requestId })}`)
   } else {
-    logger?.info(".: [b] Responding with:\n", JSON.stringify({ payload: `${result.payload.length / 2} bytes` }, null, 2))
+    logger?.info(`.: [b] Responding with: ${JSON.stringify({ deviceId, requestId, payload: `${result.payload.length / 2} bytes` })}`)
   }
 }

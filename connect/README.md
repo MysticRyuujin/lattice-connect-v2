@@ -10,7 +10,7 @@
 - `src/clients/createSigner.ts`: the MQTT client that talks to the broker on the Lattice1.
 - `src/core/`: the HTTP server and the worker processes.
 - `container/`: the Dockerfile and the build and start scripts.
-- `test/unit/`: unit tests for the MQTT signer.
+- `test/unit/`: unit tests for the MQTT signer and its logs.
 - `test/smoke/`: the smoke test.
 
 ### Commands
@@ -26,7 +26,7 @@ $ npm audit --omit=dev      # check runtime dependencies for known vulnerabiliti
 
 ### Smoke test
 
-`test/smoke/smoke.sh <image>` runs an image against a local mosquitto broker and a fake Lattice1 agent. It checks the relay round trip, bad requests and payloads, broker restarts, refused credentials, and fast replies. Run `npm ci` first: the fake agent uses the `mqtt` package from `node_modules`. Set `SMOKE_SLOW=1` to also check the 120 s device timeout.
+`test/smoke/smoke.sh <image>` runs an image against a local mosquitto broker and a fake Lattice1 agent. It checks the relay round trip, bad requests and payloads, broker restarts, refused credentials, fast replies, and the exit code when the device host is missing. Run `npm ci` first: the fake agent uses the `mqtt` package from `node_modules`. Set `SMOKE_SLOW=1` to also check the 120 s device timeout.
 
 ```sh
 $ npm ci
@@ -34,7 +34,7 @@ $ ./container/dockerBuild.sh
 $ ./test/smoke/smoke.sh lattice-connect-v2:latest
 ```
 
-To scan an image for vulnerabilities:
+To scan an image for vulnerabilities (CI scans only its own new builds, so do this for the image that you run):
 
 ```sh
 $ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \

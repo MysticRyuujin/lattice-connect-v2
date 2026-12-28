@@ -2,7 +2,7 @@
 
 # 🍴 About this fork
 
-This is a maintained fork of [GridPlus/lattice-connect-v2](https://github.com/GridPlus/lattice-connect-v2). The upstream `main` branch has had no commits since March 2023. Some later work exists on unmerged upstream branches, the latest from April 2025.
+This is a maintained fork of [GridPlus/lattice-connect-v2](https://github.com/GridPlus/lattice-connect-v2). The upstream `main` branch has had no commits since March 2023. GridPlus opened a [draft pull request](https://github.com/GridPlus/lattice-connect-v2/pull/12) in October 2026 to bring this fork into upstream. It is not merged as of December 2026.
 
 This fork has one purpose: run the self-hosted signing relay for a Lattice1 with current, patched software. It keeps only the code that this purpose needs.
 
@@ -22,13 +22,15 @@ The upstream Docker image was built on Node 16 and Alpine 3.18. Both are end of 
 | Image contents | npm and yarn included, runs as root | No npm, npx, corepack or yarn, runs as user `node` |
 | Image entrypoint | `index.js` (cloud mode) | `direct.js` (signing relay only) |
 
-All dependencies are at their latest versions. The image builds from `package-lock.json` with `npm ci`, so each build uses the same dependency versions.
+Dependabot proposes dependency updates each week. The image builds from `package-lock.json` with `npm ci`, so each build uses the same dependency versions.
 
 We also fixed these bugs:
 
 - **Lost replies:** the relay started to listen for the device's reply only after it had sent the request. A fast reply was lost, and the caller got a timeout.
 - **Reconnect after a refused connection:** mqtt v5 stops reconnecting after the broker refuses a connection one time. The relay now keeps retrying, as the old client did.
 - **Non-JSON request bodies:** Express 5 leaves the request body empty for them. The relay now returns its normal "Invalid request" response.
+- **Missing log details:** the logger dropped the details of each request and the reason for each failure. The relay now logs them, and it logs why a connection to the MQTT broker fails.
+- **Exit code after a failed start:** the relay exited with code 0 when all its workers failed. It now exits with code 1, so a restart policy such as `on-failure` works.
 
 ### What we removed
 
@@ -38,9 +40,13 @@ These parts served the GridPlus cloud service. A self-hosted relay never uses th
 - `pulumi/`: the GridPlus AWS deployment. It needs GridPlus's AWS account and encrypted secrets.
 - Cloud mode in `connect/`: the `index.ts` entrypoint, the `/provision` endpoint, and the device check against the RabbitMQ admin API. The `MQTT_SKIP_USER_CHECK` setting is gone, because nothing needs to skip that check now.
 
-The relay now serves only `GET /` (health check) and `POST /:deviceId` (relay a request to the device). Any other `GET`, such as `GET /provision`, returns 404. Any `POST /<name>` is a relay request for the device ID `<name>`.
+The relay now serves only `GET /` (returns 200 while the HTTP server runs) and `POST /:deviceId` (relay a request to the device). Any other `GET`, such as `GET /provision`, returns 404. Any `POST /<name>` is a relay request for the device ID `<name>`.
+
+`GET /` does not check the MQTT connection. It returns 200 even when the relay cannot reach the Lattice1. Look for `MQTT client connected` in the logs to check that connection.
 
 ### Results
+
+The upstream results are from October 2026. The results of this fork are from a new build on 2026-12-28. An image gets new findings as it ages, so build it again from time to time.
 
 | Check | Upstream image | This fork |
 |---|---|---|
@@ -50,7 +56,7 @@ The relay now serves only `GET /` (health check) and `POST /:deviceId` (relay a 
 
 ### How we test
 
-`npm test` in `connect/` runs unit tests for the MQTT signer. They check a device reply that arrives before the broker acknowledges the request, the device timeout, a failed publish, and a failed unsubscribe after the device replied.
+`npm test` in `connect/` runs unit tests for the MQTT signer and its logs. They check a device reply that arrives before the broker acknowledges the request, the device timeout, a failed publish, and a failed unsubscribe after the device replied.
 
 `connect/test/smoke/smoke.sh` starts an image with a local mosquitto broker and a fake Lattice1. It checks:
 
@@ -58,6 +64,7 @@ The relay now serves only `GET /` (health check) and `POST /:deviceId` (relay a 
 - bad and non-JSON requests, and payloads that are not bytes,
 - a broker restart,
 - a broker that refuses the relay's credentials and then accepts them again,
+- the exit code when the device host is missing,
 - 20 instant device replies in a row,
 - the 120 s device timeout (set `SMOKE_SLOW=1`).
 
@@ -65,7 +72,7 @@ We ran the same test on the upstream image, which needs `MQTT_SKIP_USER_CHECK=1`
 
 ### How we stay up to date
 
-- **CI** (`.github/workflows/ci.yml`) runs on every pull request, on every push to `main`, and every Monday. It type-checks the code and the unit tests, runs the unit tests, runs `npm audit` (failing on moderate or higher), builds the image, runs the smoke test, and scans the image with Trivy. Results go to the repository's Security tab. The run fails on any fixable HIGH or CRITICAL finding. The weekly run catches new vulnerabilities in an image whose code did not change.
+- **CI** (`.github/workflows/ci.yml`) runs on every pull request, on every push to `main`, and every Monday. It type-checks the code and the unit tests, runs the unit tests, runs `npm audit` (failing on moderate or higher), builds the image, runs the smoke test, and scans the image with Trivy. Results go to the repository's Security tab. The run fails on any fixable HIGH or CRITICAL finding. The weekly run catches new vulnerabilities in the dependencies and the base image, even when the code did not change. It scans a new build with the current Alpine updates. It does not scan an image that you built earlier, so scan or rebuild that image yourself. See [connect/README.md](connect/README.md) for the command.
 - **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for npm packages, the `node:24-alpine` base image, the smoke test images, and the GitHub Actions. It also opens a pull request at once when a dependency has a known vulnerability. CI tests each pull request before you merge it. Dependabot does not propose a new Node major version. Move to the next Node LTS by hand, together with `@types/node`.
 - **CodeQL** scans the TypeScript source, and **secret scanning** blocks pushes that contain credentials.
 
@@ -133,7 +140,7 @@ Clone the repo to the server or computer you plan to run it on:
  # Clone the repo:
 $ git clone https://github.com/MysticRyuujin/lattice-connect-v2.git
 
-# Change your working director to the 'connect' folder:
+# Change your working directory to the 'connect' folder:
 $ cd lattice-connect-v2/connect
 ```
 
@@ -155,13 +162,13 @@ On Firmware v16, and above, the device's hostname is shown with the following st
 
 ##### Environment variables
 
-The relay reads `connect/.env` first, then `connect/.direct.env`. Values in `.direct.env` win. In Docker, or another orchestrator, you can set the same variables directly.
+The relay reads `connect/.env` first, then `connect/.direct.env`. Values in `.direct.env` win, also over variables that you set in your shell. The Docker image does not contain these files, so in Docker, or another orchestrator, you can set the same variables directly.
 
 | Variable | Value in repo files | Purpose |
 |---|---|---|
 | `ADMIN_CLIENT_HOST` | placeholder in `.direct.env` (required) | URL of your Lattice1, for example `http://GridPlus-xxxxxxxxxxx.local`. The relay uses only the host name. |
-| `MQTT_HTTP_PORT` | `1883` (`.direct.env`) | MQTT port on the Lattice1. If you set `8883`, the relay uses MQTT over TLS. |
-| `APP_SERVICE_PORT` | `8080` (`.env`) | HTTP port that wallets connect to. It has no built-in default, so always set it. |
+| `MQTT_HTTP_PORT` | `1883` (`.direct.env`) | MQTT port on the Lattice1. If you set `8883`, the relay uses MQTT over TLS. This works only if the broker on your device listens on that port. |
+| `APP_SERVICE_PORT` | `8080` (`.env`) | HTTP port that wallets connect to. It has no built-in default, so always set it. `dockerStart.sh` always publishes port `8080`, so change its `-p` option too. |
 | `APP_WORKER_COUNT` | `1` (`.direct.env`) | Number of worker processes. It is capped at the number of CPUs. If you do not set it, it is one per CPU. |
 | `ADMIN_CLIENT_USER`, `ADMIN_CLIENT_PASS` | not set | Optional credentials for the device's MQTT broker. |
 
@@ -196,10 +203,17 @@ $ ./dockerStart.sh
 
 `dockerStart.sh` passes `connect/.env` and `connect/.direct.env` to the container. The image does not contain these files.
 
+A `.local` host name often does not resolve inside a container, even when it resolves on the host. If the log shows `ENOTFOUND`, set `ADMIN_CLIENT_HOST` to the device's IP address or to a name in your DNS server. Reserve the IP address in your router so that it does not change.
+
+## 🔒 Keep the relay private
+
+The relay has no authentication, and it accepts requests from any website (`Access-Control-Allow-Origin: *`). Messages to the device are encrypted, and the device asks for approval before it signs. But anyone who can reach the relay can send requests to your device. Do not expose the relay to the internet. Use a firewall, a VPN, or a reverse proxy that accepts only private addresses. `dockerStart.sh` publishes port 8080 on all network interfaces.
+
 ## 🔬 Troubleshooting 
 
 If the server fails to connect:
 
+ - Read the `MQTT client error` lines in the log. They give the reason, for example `ENOTFOUND` (the host name does not resolve) or `ECONNREFUSED` (nothing listens on that port);
  - Double-check your `ADMIN_CLIENT_HOST` value;
  - Ensure `.local` is included as a suffix on the host;
  - `ping` your device, being certain your device is reachable before trying to run this software;
@@ -244,18 +258,18 @@ Download the [MetaMask](https://metamask.io) extension if you don't have it alre
 1. Start by removing all **Lattice1** accounts from MetaMask if present.
 <img width="321" alt="Screenshot 2022-12-14 at 10 38 44 AM" src="https://user-images.githubusercontent.com/43481545/207657312-37b4e1ea-57bc-495b-981d-63e008529547.png">
 
-3. Remove the MetaMask permission from your Lattice1 if present.
-4. Log into the [Lattice Manager](https://lattice.gridplus.io) and remove any MetaMask entries from the **3rd Party Connections** list if present. 
+2. Remove the MetaMask permission from your Lattice1 if present.
+3. Log into the [Lattice Manager](https://lattice.gridplus.io) and remove any MetaMask entries from the **3rd Party Connections** list if present. 
 <img width="473" alt="Screenshot 2022-12-14 at 10 45 43 AM" src="https://user-images.githubusercontent.com/43481545/207657354-acf18059-3199-4d9b-8026-cea2844678d1.png">
 
-5. In the **Settings** tab input the `http://<RELAY_HOST>:8080` into the **Connection Endpoint** field.
+4. In the **Settings** tab input the `http://<RELAY_HOST>:8080` into the **Connection Endpoint** field.
 
 Replace `<RELAY_HOST>` with the host running _Lattice Connect_.
 When running _Lattice Connect_ on the same computer you are using MetaMask, use `localhost`, otherwise use `http://<IP address>:8080` where `<IP address>` is the IP of the machine running **Lattice Connect**.
 
 <img width="575" alt="Screenshot 2022-12-14 at 10 36 38 AM" src="https://user-images.githubusercontent.com/43481545/207657406-bcbaf5df-1961-4eba-b29a-01632db6a817.png">
 
-6. Connect your Lattice to MetaMask as normal. Transaction requests will now be routed to your self-hosted endpoint.
+5. Connect your Lattice to MetaMask as normal. Transaction requests will now be routed to your self-hosted endpoint.
 
 
 ## 🖼 Frame Wallet
@@ -282,7 +296,7 @@ When running _Frame_ and _Lattice Connect_ on the same computer, use `localhost`
 ### What do I need to do to migrate from `v1`?
 Nothing. If you've made changes from `SSH`, they will be ignored by `v2`. 
 
-If you're adament about having factory settings, you may reset your router in the Lattice1 System Settings. Please be aware doing this will also reset your wireless routing settings, and will require reconnecting to your Wi-Fi network.
+If you're adamant about having factory settings, you may reset your router in the Lattice1 System Settings. Please be aware doing this will also reset your wireless routing settings, and will require reconnecting to your Wi-Fi network.
 
 ### How do I connect more than one Lattice1?
 Currently, the direct method supports a single Lattice1 at a time.
