@@ -13,7 +13,7 @@ const RelayRequest = z.object({
   }),
 })
 
-const toResponseBody = (result: SignerResult) => result.kind === "answered"
+const toResponseBody = (result: Exclude<SignerResult, { kind: "abandoned" }>) => result.kind === "answered"
   ? { status: 200, message: result.payload }
   : { status: 500, message: "Timed out waiting for response from device" }
 
@@ -37,8 +37,12 @@ export function useSigning({ app, logger }: IAppService) {
       })
     }
 
+    const caller = new AbortController()
+    res.on("close", () => caller.abort())
+
     try {
-      const result = await signer.sendForApproval(payload, deviceId, requestId)
+      const result = await signer.sendForApproval(payload, deviceId, requestId, caller.signal)
+      if (result.kind === "abandoned") return
       return res.send(toResponseBody(result))
     } catch (error) {
       return res.status(500).send({

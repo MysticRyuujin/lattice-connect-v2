@@ -21,6 +21,7 @@ client.on("connect", async () => {
 
 client.on("message", (topic, payload) => {
   const [, deviceId, , requestId] = topic.split("/")
+  console.log(`agent received a request for ${deviceId}`)
   if (deviceId === "silent") return
   setTimeout(() => {
     client.publish(`from_agent/${deviceId}/response/${requestId}`, Buffer.from(payload).reverse(), { qos: 1 })

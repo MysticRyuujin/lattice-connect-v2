@@ -121,6 +121,17 @@ fi
 timeout 30 docker run --rm -e APP_SERVICE_PORT=8080 "$IMAGE" >/dev/null 2>&1; code=$?
 [ "$code" = 1 ] && pass "10 missing device host -> exit 1" || fail "10 missing device host -> exit $code"
 
+# 11: the caller leaves while the broker is frozen, before the relay can publish
+dc pause broker >/dev/null 2>&1
+post '{"data":{"data":[1]}}' application/json 2 abandoned >/dev/null
+dc unpause broker >/dev/null 2>&1
+# A later request on each worker shows that the broker and the agent work again.
+ok=0; for _ in 1 2 3 4; do relay_ok && ok=$((ok + 1)); done
+sleep 2
+got=$(count fake-agent "request for abandoned"); dropped=$(count connect "caller left")
+[ "$ok" = 4 ] && [ "$got" = 0 ] && [ "$dropped" = 1 ] \
+  && pass "11 abandoned request is not sent" || fail "11 abandoned request: $got sent, $dropped dropped, $ok/4 later requests"
+
 died=$(count connect "died")
 [ "$died" = 0 ] && pass "no worker died" || fail "$died worker exit(s) logged"
 

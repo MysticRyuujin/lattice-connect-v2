@@ -26,7 +26,7 @@ $ npm audit --omit=dev      # check runtime dependencies for known vulnerabiliti
 
 ### Smoke test
 
-`test/smoke/smoke.sh <image>` runs an image against a local mosquitto broker and a fake Lattice1 agent. It checks the relay round trip, bad requests and payloads, broker restarts, refused credentials, fast replies, and the exit code when the device host is missing. Run `npm ci` first: the fake agent uses the `mqtt` package from `node_modules`. Set `SMOKE_SLOW=1` to also check the 120 s device timeout.
+`test/smoke/smoke.sh <image>` runs an image against a local mosquitto broker and a fake Lattice1 agent. It checks the relay round trip, bad requests and payloads, broker restarts, refused credentials, fast replies, abandoned requests, and the exit code when the device host is missing. Run `npm ci` first: the fake agent uses the `mqtt` package from `node_modules`. Set `SMOKE_SLOW=1` to also check the 120 s device timeout.
 
 ```sh
 $ npm ci

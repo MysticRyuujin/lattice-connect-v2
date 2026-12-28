@@ -15,9 +15,11 @@ export interface BrokerClient {
 export type SignerResult =
   | { kind: "answered", payload: string }
   | { kind: "timedOut" }
+  | { kind: "abandoned" }
 
 export interface Signer {
-  sendForApproval: (payload: Buffer, deviceId: string, requestId: string) => Promise<SignerResult>,
+  /** Abort 'caller' when the caller disconnects. A request that is not published yet is then dropped. */
+  sendForApproval: (payload: Buffer, deviceId: string, requestId: string, caller?: AbortSignal) => Promise<SignerResult>,
 }
 
 const DEVICE_TIMEOUT_MS = 120000
@@ -63,8 +65,8 @@ export function createSigner(client: BrokerClient, logger?: Logger, timeoutMs = 
   })
 
   return {
-    sendForApproval: (payload, deviceId, requestId) =>
-      relay({ client, replies, logger, timeoutMs }, payload, deviceId, requestId)
+    sendForApproval: (payload, deviceId, requestId, caller) =>
+      relay({ client, replies, logger, timeoutMs }, payload, deviceId, requestId, caller)
   }
 }
 
@@ -75,7 +77,7 @@ interface RelayContext {
   timeoutMs: number,
 }
 
-async function relay({ client, replies, logger, timeoutMs }: RelayContext, payload: Buffer, deviceId: string, requestId: string): Promise<SignerResult> {
+async function relay({ client, replies, logger, timeoutMs }: RelayContext, payload: Buffer, deviceId: string, requestId: string, caller?: AbortSignal): Promise<SignerResult> {
   logger?.info(`.: [a] Processing request: ${JSON.stringify({
     deviceId,
     requestId,
@@ -89,6 +91,11 @@ async function relay({ client, replies, logger, timeoutMs }: RelayContext, paylo
 
   try {
     await client.subscribeAsync(responseTopic, { qos: 1 })
+    // The subscribe can wait for a stalled broker. Do not prompt the device for a caller that left.
+    if (caller?.aborted) {
+      logger?.info(`.: [!] Request dropped, the caller left: ${JSON.stringify({ deviceId, requestId })}`)
+      return { kind: "abandoned" }
+    }
     const published = client.publishAsync(publishTopic(deviceId, requestId), payload, {
       qos: 1,
       retain: false,
@@ -145,7 +152,7 @@ function startDeadline(ms: number): Deadline {
 function logOutcome(logger: Logger | undefined, result: SignerResult, deviceId: string, requestId: string) {
   if (result.kind === "timedOut") {
     logger?.info(`.: [!] Request timed out: ${JSON.stringify({ deviceId, requestId })}`)
-  } else {
+  } else if (result.kind === "answered") {
     logger?.info(`.: [b] Responding with: ${JSON.stringify({ deviceId, requestId, payload: `${result.payload.length / 2} bytes` })}`)
   }
 }
