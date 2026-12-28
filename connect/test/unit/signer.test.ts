@@ -92,6 +92,23 @@ test("AC-5: a reply before an acknowledgement that never arrives is answered", a
   assert.deepEqual(await signer.sendForApproval(REQUEST, "dev1", "req1"), { kind: "answered", payload: "030201" })
 })
 
+test("a request whose caller left during the subscribe is not published", async () => {
+  const caller = new AbortController()
+  let published = 0
+  const unsubscribed: string[] = []
+  const client: BrokerClient = {
+    on: () => undefined,
+    subscribeAsync: async () => caller.abort(),
+    publishAsync: async () => { published++ },
+    unsubscribeAsync: async topic => { unsubscribed.push(topic) },
+  }
+
+  const result = await createSigner(client, undefined, 50).sendForApproval(REQUEST, "dev1", "req1", caller.signal)
+  assert.deepEqual(result, { kind: "abandoned" })
+  assert.equal(published, 0)
+  assert.deepEqual(unsubscribed, [RESPONSE_TOPIC])
+})
+
 test("AC-6: a failed subscribe fails the request without waiting for the unsubscribe", async () => {
   const broker = fakeBroker({ subscribeError: new Error("connection closed"), unsubscribeNeverSettles: true })
   const signer = createSigner(broker.client, undefined, 50)

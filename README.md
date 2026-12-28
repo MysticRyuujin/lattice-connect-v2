@@ -30,6 +30,7 @@ We also fixed these bugs:
 - **Reconnect after a refused connection:** mqtt v5 stops reconnecting after the broker refuses a connection one time. The relay now keeps retrying, as the old client did.
 - **Non-JSON request bodies:** Express 5 leaves the request body empty for them. The relay now returns its normal "Invalid request" response.
 - **Missing log details:** the logger dropped the details of each request and the reason for each failure. The relay now logs them, and it logs why a connection to the MQTT broker fails.
+- **Abandoned requests:** if the MQTT broker stalled and the caller gave up, the relay still sent the request later, and the device could show a late prompt. The relay now drops a request that it has not sent when the caller disconnects. It cannot recall a request that it has already sent.
 - **Exit code after a failed start:** the relay exited with code 0 when all its workers failed. It now exits with code 1, so a restart policy such as `on-failure` works.
 
 ### What we removed
@@ -66,6 +67,7 @@ The upstream results are from October 2026. The results of this fork are from a 
 - a broker that refuses the relay's credentials and then accepts them again,
 - the exit code when the device host is missing,
 - 20 instant device replies in a row,
+- a caller that disconnects while the broker is stalled,
 - the 120 s device timeout (set `SMOKE_SLOW=1`).
 
 We ran the same test on the upstream image, which needs `MQTT_SKIP_USER_CHECK=1` to skip its RabbitMQ check, and on this fork's image. See [connect/README.md](connect/README.md) for how to run it.
