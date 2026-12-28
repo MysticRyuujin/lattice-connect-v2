@@ -22,7 +22,7 @@ The upstream Docker image was built on Node 16 and Alpine 3.18. Both are end of 
 | Image contents | npm and yarn included, runs as root | No npm, npx, corepack or yarn, runs as user `node` |
 | Image entrypoint | `index.js` (cloud mode) | `direct.js` (signing relay only) |
 
-Dependabot proposes dependency updates each week. The image builds from `package-lock.json` with `npm ci`, so each build uses the same dependency versions.
+The image builds from `package-lock.json` with `npm ci`, so each build uses the same dependency versions.
 
 We also fixed these bugs:
 
@@ -75,7 +75,7 @@ We ran the same test on the upstream image, which needs `MQTT_SKIP_USER_CHECK=1`
 ### How we stay up to date
 
 - **CI** (`.github/workflows/ci.yml`) runs on every pull request, on every push to `main`, and every Monday. It type-checks the code and the unit tests, runs the unit tests, runs `npm audit` (failing on moderate or higher), builds the image, runs the smoke test, and scans the image with Trivy. Results go to the repository's Security tab. The run fails on any fixable HIGH or CRITICAL finding. The weekly run catches new vulnerabilities in the dependencies and the base image, even when the code did not change. It scans a new build with the current Alpine updates. It does not scan an image that you built earlier, so scan or rebuild that image yourself. See [connect/README.md](connect/README.md) for the command.
-- **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for npm packages, the `node:24-alpine` base image, the smoke test images, and the GitHub Actions. It also opens a pull request at once when a dependency has a known vulnerability. CI tests each pull request before you merge it. Dependabot does not propose a new Node major version. Move to the next Node LTS by hand, together with `@types/node`.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for npm packages, the `node:24-alpine` base image, the smoke test images, and the GitHub Actions. It also opens a pull request at once when a dependency has a known vulnerability. CI tests each pull request before you merge it. GitHub turns off the weekly updates on a fork until you enable them: open **Insights → Dependency graph → Dependabot** in the repository. Security updates do not need this step. Dependabot does not propose a new Node major version. Move to the next Node LTS by hand, together with `@types/node`.
 - **CodeQL** scans the TypeScript source, and **secret scanning** blocks pushes that contain credentials.
 
 # 👋 Introduction
